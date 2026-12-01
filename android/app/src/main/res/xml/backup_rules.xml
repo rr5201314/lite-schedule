@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 自动备份：把课表快照和登录态一起备份，换机/重装时可以恢复 -->
+<!-- 例外：记住的账号密码（lite_credentials，Keystore 加密）绝不进备份，密钥换机也解不开 -->
 <full-backup-content>
     <include domain="file" path="." />
     <include domain="sharedpref" path="." />
+    <exclude domain="sharedpref" path="lite_credentials.xml" />
 </full-backup-content>
