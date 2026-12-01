@@ -157,6 +157,7 @@ private fun AppScreen() {
             if (event == Lifecycle.Event.ON_RESUME) {
                 snapshot = Store.loadSnapshot(ctx)
                 week1 = Store.getWeek1(ctx)
+                sessionState = Store.getSessionState(ctx)
                 TodayWidgetProvider.refreshAll(ctx)
             }
         }
@@ -170,6 +171,7 @@ private fun AppScreen() {
         while (true) {
             snapshot = Store.loadSnapshot(ctx)
             week1 = Store.getWeek1(ctx)
+            sessionState = Store.getSessionState(ctx)
             kotlinx.coroutines.delay(2000)
         }
     }
@@ -229,6 +231,8 @@ private fun AppScreen() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
+            sessionState = Store.getSessionState(ctx)
+            snapshot = Store.loadSnapshot(ctx)
             Toast.makeText(ctx, "登录成功，正在同步", Toast.LENGTH_SHORT).show()
             SyncWorker.syncNow(ctx)
         }
@@ -250,6 +254,7 @@ private fun AppScreen() {
             scope.launch {
                 val outcome = SyncRunner.run(ctx)
                 syncing = false
+                sessionState = Store.getSessionState(ctx)
                 snapshot = Store.loadSnapshot(ctx)
                 Toast.makeText(ctx, outcome.message, Toast.LENGTH_LONG).show()
             }

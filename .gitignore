@@ -1,5 +1,7 @@
 # 本地隐私与构建产物，不要提交
-data/
+# 注意：只忽略仓库根目录的 data/（cookie 导出等），写成 data/ 会连源码包
+# android/app/src/main/java/.../data/ 一起忽略，导致 Store/ZfClient 等文件进不了仓库
+/data/
 HANDOFF.md
 
 # Android 构建
