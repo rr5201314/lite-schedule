@@ -1,7 +1,7 @@
 {
-  "version": "0.3.2",
-  "tag": "v0.3.2",
-  "url": "https://github.com/rr5201314/lite-schedule/releases/tag/v0.3.2",
-  "apk": "https://github.com/rr5201314/lite-schedule/releases/download/v0.3.2/lite-schedule-0.3.2.apk",
-  "notes": "学期选择改成胶囊按钮，点击周数可直接跳转到指定周；历史学期按时间从近到远排序。"
+  "version": "0.3.3",
+  "tag": "v0.3.3",
+  "url": "https://github.com/rr5201314/lite-schedule/releases/tag/v0.3.3",
+  "apk": "https://github.com/rr5201314/lite-schedule/releases/download/v0.3.3/lite-schedule-0.3.3.apk",
+  "notes": "修复登录成功后状态不立即刷新的问题；新增记住账号密码（加密保存在本机），打开登录页自动填好账号密码，只需输入验证码。"
 }
