@@ -32,6 +32,14 @@ import org.json.JSONObject
  *
  * 踩过的坑：正方会话 cookie 的 Path 是 /jwglxt，用根路径 URL 去 getCookie 拿不到，
  * 必须按 /jwglxt 下的具体页面 URL 查。这里把几个候选 URL 的 cookie 合并。
+ *
+ * 2026-12-10 修复「勾选记住却没记住」：统一认证页（webauth，Vue/Element UI 渲染）
+ * 静态 HTML 里藏着改密、二步验证等隐藏表单，里面有现成的 password 输入框。
+ * 旧脚本注入太早时 querySelector 命中的是隐藏表单的字段，填充填进了看不见的框，
+ * 抓取也读不到真表单的值，等于白干。另外 Element UI 按钮文字包在 span 里，
+ * 点击事件的 target 是 span，旧脚本按 tagName 过滤会把登录点击漏掉。
+ * 修法：只认可见且未禁用的输入框；点击用 closest 往上找按钮；钩子无条件先装，
+ * 填充在页面渲染期间多次重试，且只填空框、不覆盖用户已输入的内容。
  */
 class LoginActivity : Activity() {
 
@@ -105,10 +113,13 @@ class LoginActivity : Activity() {
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                // 登录页：注入记住密码的填充/抓取脚本（认证页可能是单页应用，延迟再补一次）
+                // 登录页：注入记住密码的填充/抓取脚本。认证页是 Vue 单页应用，
+                // 表单渲染时机不定，在渲染期间多次重试填充（只填空框，不覆盖用户输入）
                 view?.let {
                     injectLoginHelper(it)
-                    it.postDelayed({ injectLoginHelper(it) }, 800)
+                    for (delay in longArrayOf(800, 2000, 4000)) {
+                        it.postDelayed({ injectLoginHelper(it) }, delay)
+                    }
                 }
                 // 从认证页跳回教务站内，说明登录链路走通了，直接尝试取会话
                 if (url != null && url.contains("jwglxt.gpnu.edu.cn") && !url.contains("/sso/")) {
@@ -122,9 +133,13 @@ class LoginActivity : Activity() {
     }
 
     /**
-     * 注入脚本：有密码框才动作。
-     * - 装抓取钩子（点登录/提交时把账号密码交给 CredBridge，取消勾选「记住」则改为清除）
-     * - 有已存账号密码就填进表单，验证码留给用户输，不自动提交
+     * 注入脚本：
+     * - 抓取钩子无条件先装（表单可能还没渲染出来，钩子在点击时再现查字段）；
+     *   点登录/提交时把账号密码交给 CredBridge，取消勾选「记住」则改为清除
+     * - 只认可见且未禁用的输入框：认证页静态 HTML 里藏着改密等隐藏表单，
+     *   里面的 password 框会抢在真表单前面被 querySelector 命中，必须排除
+     * - 有已存账号密码且字段为空时填入，验证码留给用户输，不自动提交，
+     *   也不覆盖用户已经输入的内容
      * 返回 "filled" 时弹一次提示，让用户知道只需输验证码。
      */
     private fun injectLoginHelper(view: WebView) {
@@ -134,21 +149,31 @@ class LoginActivity : Activity() {
         val rememberJs = if (rememberCheck.isChecked) "true" else "false"
         val script = """
             (function() {
-              var pw = document.querySelector('input[type="password"]');
-              if (!pw) return 'none';
+              function visible(el) {
+                return !!el && !el.disabled &&
+                  (el.offsetParent !== null || el.getClientRects().length > 0);
+              }
               function meta(el) {
                 return ((el.name || '') + ' ' + (el.id || '') + ' ' +
                         (el.placeholder || '') + ' ' + (el.autocomplete || '')).toLowerCase();
               }
               function isCaptcha(el) {
                 var s = meta(el);
-                return s.indexOf('captcha') >= 0 || s.indexOf('yzm') >= 0 || s.indexOf('验证码') >= 0;
+                return s.indexOf('captcha') >= 0 || s.indexOf('yzm') >= 0 ||
+                       s.indexOf('sms') >= 0 || s.indexOf('验证码') >= 0;
+              }
+              function findPassword() {
+                var list = document.querySelectorAll('input[type="password"]');
+                for (var i = 0; i < list.length; i++) {
+                  if (visible(list[i])) return list[i];
+                }
+                return null;
               }
               function findUser() {
                 var inputs = Array.prototype.slice.call(document.querySelectorAll('input'));
                 var texts = inputs.filter(function(el) {
                   var t = (el.type || 'text').toLowerCase();
-                  return (t === 'text' || t === '' || t === 'tel') && !isCaptcha(el);
+                  return visible(el) && (t === 'text' || t === '' || t === 'tel') && !isCaptcha(el);
                 });
                 var pref = texts.filter(function(el) {
                   var s = meta(el);
@@ -165,7 +190,7 @@ class LoginActivity : Activity() {
                     if (!window.LiteBridge) return;
                     if (window.__liteRemember === false) { LiteBridge.forgetCredentials(); return; }
                     var u = findUser();
-                    var p = document.querySelector('input[type="password"]');
+                    var p = findPassword();
                     var uv = u ? u.value : '';
                     var pv = p ? p.value : '';
                     if (uv && pv) LiteBridge.saveCredentials(uv, pv);
@@ -173,10 +198,11 @@ class LoginActivity : Activity() {
                 };
                 document.addEventListener('click', function(e) {
                   var t = e.target;
-                  var tag = (t.tagName || '').toLowerCase();
-                  if (tag !== 'button' && tag !== 'input' && tag !== 'a') return;
-                  var txt = (t.value || t.textContent || '');
-                  var isSubmit = (t.type || '').toLowerCase() === 'submit' ||
+                  // Element UI 等框架的按钮文字包在 span 里，target 往往是内层元素，往上找
+                  var btn = (t && t.closest) ? t.closest('button,a,input,[role="button"]') : null;
+                  if (!btn) return;
+                  var txt = (btn.value || btn.textContent || '').replace(/\s+/g, '');
+                  var isSubmit = (btn.type || '').toLowerCase() === 'submit' ||
                     txt.indexOf('登录') >= 0 || txt.toLowerCase().indexOf('login') >= 0;
                   if (isSubmit) capture();
                 }, true);
@@ -191,10 +217,12 @@ class LoginActivity : Activity() {
               }
               var savedUser = $userJs;
               var savedPass = $passJs;
+              var pw = findPassword();
+              if (!pw) return 'hooked';
               var filled = false;
               var userEl = findUser();
-              if (savedUser && userEl && userEl.value !== savedUser) { setVal(userEl, savedUser); filled = true; }
-              if (savedPass && pw.value !== savedPass) { setVal(pw, savedPass); filled = true; }
+              if (savedUser && userEl && !userEl.value) { setVal(userEl, savedUser); filled = true; }
+              if (savedPass && !pw.value) { setVal(pw, savedPass); filled = true; }
               return filled ? 'filled' : 'hooked';
             })();
         """.trimIndent()
