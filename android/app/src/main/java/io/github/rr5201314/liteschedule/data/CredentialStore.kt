@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.Log
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -23,6 +24,7 @@ import javax.crypto.spec.GCMParameterSpec
  */
 object CredentialStore {
 
+    private const val TAG = "LiteScheduleCred"
     private const val PREF = "lite_credentials"
     private const val KEY_ALIAS = "lite_schedule_credentials"
     private const val KEY_USER = "enc_user"
@@ -36,11 +38,13 @@ object CredentialStore {
     fun hasSaved(ctx: Context): Boolean =
         prefs(ctx).contains(KEY_USER) && prefs(ctx).contains(KEY_PASS)
 
-    fun save(ctx: Context, username: String, password: String) {
-        if (username.isBlank() || password.isEmpty()) return
-        val encUser = encrypt(username) ?: return
-        val encPass = encrypt(password) ?: return
+    /** 保存成功返回 true；失败要让界面知道，不能静默（2026-12-14 踩坑） */
+    fun save(ctx: Context, username: String, password: String): Boolean {
+        if (username.isBlank() || password.isEmpty()) return false
+        val encUser = encrypt(username) ?: return false
+        val encPass = encrypt(password) ?: return false
         prefs(ctx).edit().putString(KEY_USER, encUser).putString(KEY_PASS, encPass).apply()
+        return true
     }
 
     /** 读回账号 to 密码；没存过或解密失败返回 null（解密失败时会顺手清掉坏数据） */
@@ -76,13 +80,13 @@ object CredentialStore {
         return generator.generateKey()
     }
 
-    /** 密文格式：Base64( IV(12字节) + GCM密文 ) */
+    /** 密文格式：Base64( IV(12字节) + GCM密文 )。失败记日志（不记明文） */
     private fun encrypt(plain: String): String? = runCatching {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
         val body = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         Base64.encodeToString(cipher.iv + body, Base64.NO_WRAP)
-    }.getOrNull()
+    }.onFailure { Log.e(TAG, "encrypt failed", it) }.getOrNull()
 
     private fun decrypt(encoded: String): String? = runCatching {
         val raw = Base64.decode(encoded, Base64.NO_WRAP)
@@ -92,5 +96,5 @@ object CredentialStore {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
         String(cipher.doFinal(body), Charsets.UTF_8)
-    }.getOrNull()
+    }.onFailure { Log.e(TAG, "decrypt failed", it) }.getOrNull()
 }
