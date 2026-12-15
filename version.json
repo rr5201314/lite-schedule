@@ -1,7 +1,7 @@
 {
-  "version": "0.3.4",
-  "tag": "v0.3.4",
-  "url": "https://github.com/rr5201314/lite-schedule/releases/tag/v0.3.4",
-  "apk": "https://github.com/rr5201314/lite-schedule/releases/download/v0.3.4/lite-schedule-0.3.4.apk",
-  "notes": "修复记住账号密码失效"
+  "version": "0.3.5",
+  "tag": "v0.3.5",
+  "url": "https://github.com/rr5201314/lite-schedule/releases/tag/v0.3.5",
+  "apk": "https://github.com/rr5201314/lite-schedule/releases/download/v0.3.5/lite-schedule-0.3.5.apk",
+  "notes": "修复记住账号密码：桥接类私有导致保存被吞，改为输入即保存+自动填充+状态提示"
 }
